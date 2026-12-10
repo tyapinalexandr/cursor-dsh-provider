@@ -1,0 +1,11 @@
+# Dependencies
+dependencies/
+node_modules/
+
+# lib/ is committed: DSH installs git bundles with pnpm, which cannot build them
+# without npm (not shipped in the DSH runtime). Rebuild and commit lib/ with src changes.
+
+# Local state and logs
+*.log
+.env
+.DS_Store

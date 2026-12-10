@@ -1,0 +1,91 @@
+{
+  "name": "cursor-dsh-provider",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin: Grok Build models as the `cursor` LLM provider, with one agent per DSH session",
+  "author": "tyapinalexandr",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tyapinalexandr/cursor-dsh-provider.git"
+  },
+  "homepage": "https://github.com/tyapinalexandr/cursor-dsh-provider#readme",
+  "bugs": {
+    "url": "https://github.com/tyapinalexandr/cursor-dsh-provider/issues"
+  },
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek-desktop",
+    "cursor",
+    "cursor-sdk",
+    "llm-provider",
+    "deepseek",
+    "dsh",
+    "ai-agent"
+  ],
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "icon": "./icon.svg",
+  "files": [
+    "lib",
+    "src",
+    "client.js",
+    "cordis.patch.yml",
+    "tsconfig.build.json",
+    "locale/*.json",
+    "icon.svg",
+    "LICENSE",
+    "README.ru.md",
+    "README.zh.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "check:public": "node scripts/check-public.mjs",
+    "prepublishOnly": "npm run check && npm test && npm run build && npm run check:public"
+  },
+  "dependencies": {
+    "@cursor/sdk": "1.0.38",
+    "zod": "^3.25.0 || ^4.0.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.0.5",
+    "@deepseek-ai/dsh-credentials": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-launch-environment": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-llm": "0.2.1-rc.2",
+    "@deepseek-ai/schemastery": "3.18.5",
+    "@types/node": "22.20.5",
+    "@types/react": "19.2.7",
+    "@types/react-test-renderer": "19.1.0",
+    "react": "19.2.0",
+    "react-test-renderer": "19.2.0",
+    "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "zod": "^3.25.0 || ^4.0.0",
+    "@deepseek-ai/cordis": "~4.0.5",
+    "@deepseek-ai/dsh-llm": ">=0.2.0-rc.2",
+    "@deepseek-ai/dsh-credentials": ">=0.2.0-rc.2",
+    "@deepseek-ai/dsh-launch-environment": ">=0.2.0-rc.2",
+    "@deepseek-ai/schemastery": "~3.18.5"
+  }
+}

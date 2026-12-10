@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Grok Build",
+    "description": "把 Grok Build 模型接到聊天。插件页设置 API 密钥，以及选择器里显示哪些模型（设置 → 模型 → Grok Build）。关闭插件后，模型选择里不再有这个提供方。模型路由 id 仍为 cursor。"
+  }
+}

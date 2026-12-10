@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Grok Build",
+    "description": "Connects Grok Build models to chat. The plugin page sets the API key and which models appear in the picker (Settings → Models → Grok Build). Turning the plugin off removes this provider. The model route id stays cursor."
+  }
+}
