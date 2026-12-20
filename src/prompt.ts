@@ -59,10 +59,10 @@ export function asObject(value: unknown): Record<string, any> {
 }
 
 const TOOLS_NOTE_LEGACY =
-  "Only the tools attached to this request are available. Cursor's built-in file, shell and edit tools are disabled; do not try them.";
+  "Only the tools attached to this request are available. Cursor's built-in file, shell and edit tools are disabled; do not try them. Host tools are in the Cursor dynamic namespace `custom-user-tools`; call them directly with CallDynamicTool using the signatures below. Do not call GetDynamicTools for a listed tool: its schema is already here. Use GetDynamicTools only for a tool or parameter missing below, and never repeat the same lookup.";
 
 const TOOLS_NOTE_WITH_WEB =
-  "The tools attached to this request are available, plus Cursor's built-in webSearch and webFetch for web search and page fetch. If the system prompt or context mentions web_search or web_fetch, use webSearch or webFetch instead (not the host web_search/web_fetch tools). Cursor's other built-in file, shell and edit tools are disabled; do not try them.";
+  "The tools attached to this request are available, plus Cursor's built-in webSearch and webFetch for web search and page fetch. If the system prompt or context mentions web_search or web_fetch, use webSearch or webFetch instead (not the host web_search/web_fetch tools). Cursor's other built-in file, shell and edit tools are disabled; do not try them. Host tools are in the Cursor dynamic namespace `custom-user-tools`; call them directly with CallDynamicTool using the signatures below. Do not call GetDynamicTools for a listed tool: its schema is already here. Use GetDynamicTools only for a tool or parameter missing below, and never repeat the same lookup.";
 
 export function renderToolsNote(purpose?: unknown): string {
   return cursorWebToolsActiveForTurn(purpose) ? TOOLS_NOTE_WITH_WEB : TOOLS_NOTE_LEGACY;
@@ -93,9 +93,79 @@ function renderMessage(m: any): string {
   }
 }
 
-/** The first send of a session: tool rules, the system prompt, then the history so far. */
-export function renderTranscript(systemPrompt: string | undefined, messages: any[], purpose?: unknown): string {
+function schemaType(schema: any, depth = 0): string {
+  if (!schema || typeof schema !== "object" || depth > 6) return "unknown";
+  if ("const" in schema) return JSON.stringify(schema.const);
+  if (Array.isArray(schema.enum) && schema.enum.length) {
+    return schema.enum.map((value: unknown) => JSON.stringify(value)).join(" | ");
+  }
+  for (const key of ["anyOf", "oneOf"]) {
+    if (Array.isArray(schema[key]) && schema[key].length) {
+      return `(${schema[key].map((option: unknown) => schemaType(option, depth + 1)).join(" | ")})`;
+    }
+  }
+  const type = schema.type;
+  if (Array.isArray(type)) {
+    return `(${type.map((item: unknown) => schemaType({ ...schema, type: item }, depth + 1)).join(" | ")})`;
+  }
+  if (type === "string") return "string";
+  if (type === "integer" || type === "number") return "number";
+  if (type === "boolean") return "boolean";
+  if (type === "null") return "null";
+  if (type === "array") {
+    const item = schemaType(schema.items, depth + 1);
+    const parenthesized = item.startsWith("(") && item.endsWith(")");
+    return /[|& ]/.test(item) && !parenthesized ? `(${item})[]` : `${item}[]`;
+  }
+  if (type === "object" || schema.properties || schema.additionalProperties !== undefined) {
+    const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+    const keys = Object.keys(properties);
+    if (!keys.length) {
+      const extra = schema.additionalProperties;
+      return extra && typeof extra === "object" ? `Record<string, ${schemaType(extra, depth + 1)}>` : "{}";
+    }
+    const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+    const fields = keys.map((key) => `${key}${required.has(key) ? "" : "?"}: ${schemaType(properties[key], depth + 1)}`);
+    return `{ ${fields.join("; ")} }`;
+  }
+  return "unknown";
+}
+
+function toolDescription(value: unknown): string {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  const sentence = /^.*?[.!?](?=\s|$)/.exec(text)?.[0] || text;
+  return sentence.length <= 120 ? sentence : `${sentence.slice(0, 117).trimEnd()}...`;
+}
+
+/**
+ * Compact parameter signatures for Cursor's dynamic-tool namespace. Cursor normally
+ * requires GetDynamicTools before CallDynamicTool; on long chats its automatic compaction
+ * can replay the opening prompt instead and lose that lookup, so the model would repeat
+ * discovery forever. With the schemas already in the prompt it can call host tools
+ * directly and does not depend on Cursor carrying the lookup across a replay.
+ */
+export function renderToolSignatures(tools: any[] | undefined): string {
+  if (!Array.isArray(tools)) return "";
+  const lines: string[] = [];
+  for (const tool of tools) {
+    const name = typeof tool?.name === "string" ? tool.name.trim() : "";
+    if (!name) continue;
+    const description = toolDescription(tool.description);
+    const signature = schemaType(tool.parameters);
+    lines.push(`- \`${name}\`(${signature})${description ? `: ${description}` : ""}`);
+  }
+  if (!lines.length) return "";
+  return [
+    'Host tools are in Cursor\'s dynamic namespace `custom-user-tools`. Call one directly as CallDynamicTool {"namespace":"custom-user-tools","toolName":"<name>","arguments":{...}} using these signatures:',
+    ...lines,
+  ].join("\n");
+}
+
+/** The first send of a session: tool rules, signatures, the system prompt, then the history so far. */
+export function renderTranscript(systemPrompt: string | undefined, messages: any[], purpose?: unknown, tools?: any[]): string {
   const parts = [renderToolsNote(purpose)];
+  const signatures = renderToolSignatures(tools);
+  if (signatures) parts.push(signatures);
   const system = systemPrompt?.trim();
   if (system) parts.push(INSTRUCTIONS_NOTE, system);
   const history = messages.map(renderMessage).filter(Boolean);

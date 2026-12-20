@@ -58,6 +58,18 @@ keeps Cursor's id, a repeat gets a `-dupN` suffix, and the tool result is
 matched on that id. The rename shows up in the debug log as `renamed repeated
 tool call id`.
 
+Cursor normally makes the model call `GetDynamicTools` before it can call a host
+tool with `CallDynamicTool`. On a long chat Cursor's automatic compaction can
+replay the opening prompt after that lookup instead of continuing with its
+result, so the model repeats tool discovery and never calls a DSH tool. The
+first message therefore includes compact parameter signatures for the current
+host tools and tells the model to call `CallDynamicTool` directly; tools added
+mid-session get their signatures in the update note. If the same prompt is
+replayed twice, or six tool-request rounds pass without a host tool call, the
+turn stops with an error instead of resending the conversation indefinitely.
+Start a new chat (or compact the chat, if your setup provides `/compact`) to
+free a very long history.
+
 ## Web tools
 
 Cursor's server-side **webSearch** and **webFetch** are on by default. In that
@@ -132,7 +144,7 @@ The repository carries the built `lib/`, so installing from git needs no build s
   **API Keys**: personal or service account. A Team Admin key does not work
   for the SDK.
 - DSH `>=0.2.1-rc.5 <0.3.0` (the `engines` field) and the bundled `@cursor/sdk`
-  `1.0.38`, a runtime dependency of this package.
+  `1.6.1`, a runtime dependency of this package.
 - The bundle patch inserts the `llm-cursor` row. Overriding that id in a
   profile's own `cordis.patch.yml` replaces the whole `config`, so repeat every
   field you want to keep.

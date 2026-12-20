@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { estimateTextTokens, estimateTranscript, fingerprint, currentTurnImages, renderTranscript, systemPromptAddition, toolResultForCursor } from "../src/prompt.ts";
+import { estimateTextTokens, estimateTranscript, fingerprint, currentTurnImages, renderToolSignatures, renderTranscript, systemPromptAddition, toolResultForCursor } from "../src/prompt.ts";
 import { cursorWebToolsEnabled } from "../src/web-tools.ts";
 import { ChunkQueue, Reply } from "../src/reply.ts";
 import { configureRipgrep, prewarmCursor, resetPrewarm } from "../src/sdk.ts";
@@ -27,6 +27,45 @@ test("the first send puts the system prompt and history in front of Cursor", () 
   assert.match(text, /### assistant\nreading\ncalls read \(c1\) with \{"path":"a"\}/);
   assert.match(text, /### read \(c1\) \[error\]\nA$/);
   assert.doesNotMatch(renderTranscript("", [{ role: "user", content: "x" }]), /AGENTS/);
+});
+
+test("the first send inlines compact host tool signatures for direct CallDynamicTool", () => {
+  const tools = [
+    {
+      name: "read",
+      description: "Read a file.\nSecond line.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" }, limit: { type: "number" } },
+        required: ["path"],
+      },
+    },
+    {
+      name: "many",
+      description: "Run several checks",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: { enum: ["fast", "full"] },
+          targets: { type: "array", items: { anyOf: [{ type: "string" }, { type: "number" }] } },
+        },
+      },
+    },
+    { name: "x_doctor", description: "Check X", parameters: { type: "object", properties: {} } },
+  ];
+  const text = renderTranscript("SYS", [{ role: "user", content: "hi" }], undefined, tools);
+  assert.match(text, /CallDynamicTool \{"namespace":"custom-user-tools","toolName":"<name>","arguments":\{\.\.\.\}\}/);
+  assert.match(text, /Do not call GetDynamicTools for a listed tool/);
+  assert.match(text, /- `read`\(\{ path: string; limit\?: number \}\): Read a file\.\n- `many`/);
+  assert.match(text, /- `many`\(\{ mode\?: "fast" \| "full"; targets\?: \(string \| number\)\[\] \}\): Run several checks/);
+  assert.match(text, /- `x_doctor`\(\{\}\): Check X/);
+  assert.doesNotMatch(renderTranscript("SYS", [], undefined, []), /Host tools are in Cursor/);
+  assert.equal(
+    renderToolSignatures([
+      { name: "t", parameters: { type: "object", properties: { items: { type: "array", items: { type: "string" } } } } },
+    ]).split("\n").at(-1),
+    "- `t`({ items?: string[] })",
+  );
 });
 
 test("fingerprints ignore what Cursor never saw", () => {

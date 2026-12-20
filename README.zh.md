@@ -53,6 +53,15 @@ id 交给 DSH 之前，会拿记录历史核对每一个：第一次使用保留
 加上 `-dupN` 后缀，工具结果按这个 id 对上。这次改名会出现在调试日志里，写的是
 `renamed repeated tool call id`。
 
+Cursor 通常要求模型先调用 `GetDynamicTools`，然后才能通过 `CallDynamicTool`
+调用宿主工具。在长聊天中，Cursor 的自动压缩可能在这次查找之后重放最初的
+提示词，而不是继续传递查找结果，于是模型不断重复工具发现，却从不调用 DSH
+工具。因此第一条消息会内联当前宿主工具的紧凑参数签名，并要求模型直接调用
+`CallDynamicTool`；会话中途新增的工具会在更新说明中带上自己的签名。如果同一个
+提示词被重放两次，或者六轮工具请求都没有调用宿主工具，本回合会以错误结束，
+而不是无限重发对话。要释放很长的历史，请新开聊天（如果当前安装提供
+`/compact`，也可以压缩聊天）。
+
 ## 网页工具
 
 Cursor 服务端的 **webSearch** 和 **webFetch** 默认打开。在这个模式下，插件不把
@@ -119,7 +128,7 @@ Cursor 拒绝请求，卡片会保留一条写明原因的明确错误（例如
 - 从 [cursor.com/dashboard](https://cursor.com/dashboard) → **API Keys**
   取得 Cursor API 密钥：个人账号或服务账号。Team Admin 密钥不能用于 SDK。
 - DSH `>=0.2.1-rc.5 <0.3.0`（`engines` 字段），以及本包的运行时依赖、随包附带的
-  `@cursor/sdk` `1.0.38`。
+  `@cursor/sdk` `1.6.1`。
 - 这个 bundle 的补丁插入 `llm-cursor` 行。在配置档自己的 `cordis.patch.yml` 里
   覆盖这个 id 会替换整份 `config`，所以你想保留的每个字段都要重写一遍。
 - 除了网页搜索和抓取，Cursor 的内置工具保持关闭。模型把 DSH 工具看成 MCP 工具，

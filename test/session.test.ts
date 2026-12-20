@@ -49,6 +49,7 @@ function fakeCursor(script: (ctx: any) => AsyncGenerator<any, any, void>) {
         const ctx = {
           msg,
           opts,
+          cancelled: () => cancelled,
           callTool: async (name: string, args: any, id: string) => {
             if (!tools[name]) throw new Error(`unknown tool ${name}`);
             return tools[name].execute(args, { toolCallId: id });
@@ -100,6 +101,22 @@ function fakeCursor(script: (ctx: any) => AsyncGenerator<any, any, void>) {
 }
 
 const say = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
+const discover = (text: string) => ({
+  type: "assistant",
+  message: {
+    content: [
+      { type: "text", text },
+      { type: "tool_use", name: "GetDynamicTools", input: { namespace: "custom-user-tools", toolName: "read" } },
+    ],
+  },
+});
+const discoverCall = (id: string, name = "GetDynamicTools", args: Record<string, unknown> = { namespace: "custom-user-tools", toolName: "read" }) => ({
+  type: "tool_call",
+  call_id: id,
+  name,
+  status: "running",
+  args,
+});
 
 let seq = 0;
 const nextId = () => `msg-${++seq}`;
@@ -338,6 +355,188 @@ test("parallel tool calls are handed to DSH together", async () => {
   assert.equal(r2.text, "A+B");
 });
 
+test("repeated GetDynamicTools without a host tool stops the turn", async () => {
+  const cursor = fakeCursor(async function* (ctx) {
+    yield discover("Понг. Сверяю, что сейчас готово.");
+    yield discover("Понг. Сверяю ещё раз.");
+    yield discover("На связи. Сверяю снова.");
+    while (!ctx.cancelled()) await new Promise((r) => setTimeout(r, 5));
+  });
+  const started = Date.now();
+  const r = await call(adapterFor(cursor), [user("пинг")]);
+  assert.equal(r.finish.kind, "error");
+  assert.match(String(r.finish.failure?.message ?? ""), /repeated tool discovery/);
+  assert.equal(r.calls.length, 0);
+  assert.ok(Date.now() - started < 2000, "loop must stop without waiting for the run to finish");
+});
+
+test("one GetDynamicTools lookup before a host tool still hands the call to DSH", async () => {
+  const cursor = fakeCursor(async function* (ctx) {
+    yield discover("reading");
+    await ctx.callTool("read", { path: "a.txt" }, "call-1");
+    yield say("done");
+  });
+  const u1 = user("read a.txt");
+  const r1 = await call(adapterFor(cursor), [u1]);
+  assert.deepEqual(r1.finish, { kind: "tool-calls" });
+  assert.deepEqual(r1.calls, [{ type: "tool-call", id: "call-1", name: "read", arguments: '{"path":"a.txt"}' }]);
+});
+
+test("live tool_call discovery loop stops before the prompt is replayed again", async () => {
+  const cursor = fakeCursor(async function* (ctx) {
+    yield say("Понг. Сверяю, что сейчас готово.");
+    yield discoverCall("d1", "mcp", { toolName: "GetDynamicTools", namespace: "custom-user-tools" });
+    yield say("Понг. Сверяю ещё раз.");
+    yield discoverCall("d2");
+    yield say("На связи. Сверяю снова.");
+    yield discoverCall("d3");
+    while (!ctx.cancelled()) await new Promise((r) => setTimeout(r, 5));
+  });
+  const started = Date.now();
+  const r = await call(adapterFor(cursor), [user("пинг")]);
+  assert.equal(r.finish.kind, "error");
+  assert.match(String(r.finish.failure?.message ?? ""), /repeated tool discovery/);
+  assert.equal(r.calls.length, 0);
+  assert.ok(Date.now() - started < 2000, "live discovery loop must stop without waiting for the run to finish");
+});
+
+test("SDK unknown tool_call discovery loop stops without a GetDynamicTools label", async () => {
+  const cursor = fakeCursor(async function* (ctx) {
+    yield say("Понг. Сверяю, что сейчас готово.");
+    yield discoverCall("u1", "unknown", {});
+    yield say("Понг. Сверяю ещё раз.");
+    yield discoverCall("u2", "unknown", {});
+    yield say("На связи. Сверяю снова.");
+    yield discoverCall("u3", "unknown", {});
+    while (!ctx.cancelled()) await new Promise((r) => setTimeout(r, 5));
+  });
+  const started = Date.now();
+  const r = await call(adapterFor(cursor), [user("пинг")]);
+  assert.equal(r.finish.kind, "error");
+  assert.match(String(r.finish.failure?.message ?? ""), /repeated tool discovery/);
+  assert.equal(r.calls.length, 0);
+  assert.ok(Date.now() - started < 2000, "unknown discovery calls must stop the turn");
+});
+
+test("several GetDynamicTools lookups in one step still allow the host tool call", async () => {
+  const cursor = fakeCursor(async function* (ctx) {
+    yield say("reading");
+    yield discoverCall("d1");
+    yield discoverCall("d2");
+    yield discoverCall("d3");
+    await ctx.callTool("read", { path: "a.txt" }, "call-1");
+    yield say("done");
+  });
+  const u1 = user("read a.txt");
+  const r1 = await call(adapterFor(cursor), [u1]);
+  assert.deepEqual(r1.finish, { kind: "tool-calls" });
+  assert.equal(r1.calls[0]?.name, "read");
+});
+
+test("repeated assistant text without a host tool stops the hidden discovery loop", async () => {
+  const line = "Понг. Сверяю, что сейчас реально готово: перевод форка, подключение плагина и локальная оценка без Jev.";
+  const cursor = fakeCursor(async function* (ctx) {
+    for (let i = 0; i < 3; i++) {
+      yield say(line);
+      yield { type: "thinking", text: "ping again" };
+      ctx.emitDelta({ type: "tool-requests-listed", callCount: 2 });
+    }
+    while (!ctx.cancelled()) await new Promise((r) => setTimeout(r, 5));
+  });
+  const started = Date.now();
+  const r = await call(adapterFor(cursor), [user("пинг")]);
+  assert.equal(r.finish.kind, "error");
+  assert.match(String(r.finish.failure?.message ?? ""), /repeated tool discovery/);
+  assert.equal(r.calls.length, 0);
+  assert.ok(Date.now() - started < 2000, "repeated assistant text must stop the turn");
+});
+
+test("two identical assistant lines before a host tool still hand the call to DSH", async () => {
+  const line = "Понг. Сверяю, что сейчас реально готово: перевод форка, подключение плагина.";
+  const cursor = fakeCursor(async function* (ctx) {
+    yield say(line);
+    yield { type: "thinking", text: "look up read" };
+    yield say(line);
+    await ctx.callTool("read", { path: "a.txt" }, "call-1");
+    yield say("done");
+  });
+  const r1 = await call(adapterFor(cursor), [user("read a.txt")]);
+  assert.deepEqual(r1.finish, { kind: "tool-calls" });
+  assert.equal(r1.calls[0]?.name, "read");
+});
+
+test("replayed opening prompts without a host tool stop the turn", async () => {
+  const opening = "контекст ".repeat(400);
+  const cursor = fakeCursor(async function* (ctx) {
+    yield say("Понг. Сверяю, что сейчас готово.");
+    ctx.emitDelta({ type: "user-message-appended", userMessage: { type: "user_message", text: opening } });
+    yield say("Проверяю состояние ещё раз, формулировка другая.");
+    ctx.emitDelta({ type: "user-message-appended", userMessage: { type: "user_message", text: opening } });
+    while (!ctx.cancelled()) await new Promise((r) => setTimeout(r, 5));
+  });
+  const started = Date.now();
+  const r = await call(adapterFor(cursor), [user("пинг")]);
+  assert.equal(r.finish.kind, "error");
+  assert.match(String(r.finish.failure?.message ?? ""), /repeated tool discovery/);
+  assert.equal(r.calls.length, 0);
+  assert.ok(Date.now() - started < 2000, "a prompt replay loop must stop promptly");
+});
+
+test("a replayed prompt followed by a real host tool call continues normally", async () => {
+  const opening = "контекст ".repeat(400);
+  const cursor = fakeCursor(async function* (ctx) {
+    yield say("Проверяю файл.");
+    ctx.emitDelta({ type: "user-message-appended", userMessage: { type: "user_message", text: opening } });
+    await ctx.callTool("read", { path: "a.txt" }, "call-1");
+    yield say("done");
+  });
+  const u1 = user("read a.txt");
+  const r1 = await call(adapterFor(cursor), [u1]);
+  assert.deepEqual(r1.finish, { kind: "tool-calls" });
+  const r2 = await call(adapterFor(cursor), [u1, r1.assistant, toolResult("call-1", "FILE")]);
+  assert.deepEqual(r2.finish, { kind: "stop" });
+  assert.equal(r2.text, "done");
+});
+
+test("repeated tool requests without a host tool stop even when the text differs", async () => {
+  const cursor = fakeCursor(async function* (ctx) {
+    for (let i = 0; i < 6; i++) {
+      ctx.emitDelta({ type: "tool-requests-listed", callCount: 1 });
+      yield say(`Шаг ${i}: сверяю состояние инструментов перед следующим действием.`);
+    }
+    while (!ctx.cancelled()) await new Promise((r) => setTimeout(r, 5));
+  });
+  const started = Date.now();
+  const r = await call(adapterFor(cursor), [user("пинг")]);
+  assert.equal(r.finish.kind, "error");
+  assert.match(String(r.finish.failure?.message ?? ""), /repeated tool discovery/);
+  assert.equal(r.calls.length, 0);
+  assert.ok(Date.now() - started < 2000, "tool-request rounds without a host tool must stop");
+});
+
+test("repeated wording across real host tool rounds is not a loop", async () => {
+  const line =
+    "Плагин уже лежит в профиле, но приложение ещё работает на старом процессе. Сначала сверю состояние.";
+  const cursor = fakeCursor(async function* (ctx) {
+    for (let i = 0; i < 4; i++) {
+      ctx.emitDelta({ type: "tool-requests-listed", callCount: 1 });
+      yield say(line);
+      await ctx.callTool("read", { path: `f${i}.txt` }, `c${i}`);
+    }
+    yield say("done");
+  });
+  const adapter = adapterFor(cursor);
+  const messages: any[] = [user("go")];
+  let r = await call(adapter, messages);
+  for (let i = 0; i < 4; i++) {
+    assert.deepEqual(r.finish, { kind: "tool-calls" });
+    messages.push(r.assistant, toolResult(r.calls[0].id, `FILE${i}`));
+    r = await call(adapter, messages);
+  }
+  assert.deepEqual(r.finish, { kind: "stop" });
+  assert.equal(r.text, "done");
+});
+
 test("a repeated tool call id is renamed so DSH never sees a duplicate", async () => {
   const results: any[] = [];
   const cursor = fakeCursor(async function* (ctx) {
@@ -454,7 +653,10 @@ test("system prompt: a later system message with added lines keeps the agent, a 
   const u2 = user("y");
   const r2 = await call(adapter, [s, u1, r1.assistant, sys("SYS\n- x_doctor: diagnose"), u2], { tools: [readTool, xTool] });
   assert.equal(cursor.created.length, 1, "agent reused");
-  assert.match(cursor.sends[1], /system prompt update[^\n]*\n- x_doctor: diagnose\n\n\[Tool update: [^\n]*available: x_doctor\.[^\n]*\]\n\ny$/);
+  assert.match(
+    cursor.sends[1],
+    /system prompt update[^\n]*\n- x_doctor: diagnose\n\n\[Tool update: [^\n]*available: x_doctor\.[^\n]*\]\nHost tools are in Cursor's dynamic namespace `custom-user-tools`[\s\S]*- `x_doctor`\(\{\}\): Check X\n\ny$/,
+  );
   assert.deepEqual(Object.keys(cursor.sendOpts[1].local.customTools), ["read", "x_doctor"]);
 
   await call(adapter, [s, u1, r1.assistant, sys("SYS\n- x_doctor: diagnose"), u2, r2.assistant, sys("OTHER"), user("z")]);
