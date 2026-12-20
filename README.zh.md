@@ -127,7 +127,7 @@ Cursor 拒绝请求，卡片会保留一条写明原因的明确错误（例如
 
 - 从 [cursor.com/dashboard](https://cursor.com/dashboard) → **API Keys**
   取得 Cursor API 密钥：个人账号或服务账号。Team Admin 密钥不能用于 SDK。
-- DSH `>=0.2.1-rc.5 <0.3.0`（`engines` 字段），以及本包的运行时依赖、随包附带的
+- DSH `>=0.2.1-rc.5 <0.4.0`（`engines` 字段，已在 0.3.0-rc.4 上检查），以及本包的运行时依赖、随包附带的
   `@cursor/sdk` `1.6.1`。
 - 这个 bundle 的补丁插入 `llm-cursor` 行。在配置档自己的 `cordis.patch.yml` 里
   覆盖这个 id 会替换整份 `config`，所以你想保留的每个字段都要重写一遍。

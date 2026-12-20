@@ -140,7 +140,7 @@ DSH.
 
 - API-ключ Cursor из [cursor.com/dashboard](https://cursor.com/dashboard) →
   **API Keys**: личный или service account. Ключ Team Admin для SDK не подходит.
-- DSH `>=0.2.1-rc.5 <0.3.0` (поле `engines`) и встроенный `@cursor/sdk`
+- DSH `>=0.2.1-rc.5 <0.4.0` (поле `engines`, проверено на 0.3.0-rc.4) и встроенный `@cursor/sdk`
   `1.6.1` — runtime-зависимость пакета.
 - Патч бандла вставляет строку `llm-cursor`. Переопределение этого id в
   собственном `cordis.patch.yml` профиля заменяет весь `config`, поэтому

@@ -143,7 +143,7 @@ The repository carries the built `lib/`, so installing from git needs no build s
 - A Cursor API key from [cursor.com/dashboard](https://cursor.com/dashboard) →
   **API Keys**: personal or service account. A Team Admin key does not work
   for the SDK.
-- DSH `>=0.2.1-rc.5 <0.3.0` (the `engines` field) and the bundled `@cursor/sdk`
+- DSH `>=0.2.1-rc.5 <0.4.0` (the `engines` field, checked on 0.3.0-rc.4) and the bundled `@cursor/sdk`
   `1.6.1`, a runtime dependency of this package.
 - The bundle patch inserts the `llm-cursor` row. Overriding that id in a
   profile's own `cordis.patch.yml` replaces the whole `config`, so repeat every
