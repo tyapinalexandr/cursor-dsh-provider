@@ -7,6 +7,8 @@
  * `message` mirrors the reply in the transcript shape the session core reads (`text`,
  * `thinking`, `toolCall` blocks), so fingerprints and token estimates match what DSH sends back.
  */
+import { cursorFailureCode } from "./overflow.ts";
+
 export type StopReason = "stop" | "toolUse" | "error" | "aborted";
 
 export interface ToolCall {
@@ -118,7 +120,7 @@ export class Reply {
     if (this.usage) this.sink.push({ type: "usage", usage: this.usage });
     if (reason === "error" || reason === "aborted") {
       this.errorMessage = errorMessage || (reason === "aborted" ? "Cursor run cancelled" : "Cursor run failed");
-      const failure = { message: this.errorMessage, code: code ?? ERROR_CODES[reason] };
+      const failure = { message: this.errorMessage, code: cursorFailureCode(reason, this.errorMessage, code) };
       this.sink.push({ type: "finish", reason: { kind: reason, failure } });
     } else {
       this.sink.push({ type: "finish", reason: { kind: reason === "toolUse" ? "tool-calls" : "stop" } });

@@ -755,6 +755,17 @@ test("a failed run reports a non-retryable error code", async () => {
   assert.equal(cursorSessionCount(), 0);
 });
 
+test("a Cursor context overflow reports CONTEXT_WINDOW_EXCEEDED", async () => {
+  const message =
+    "Conversation Too Long This conversation no longer fits in the model's context window, even after summarizing. Start a new chat, send a shorter message, or switch to a model with a larger context window.";
+  const cursor = fakeCursor(async function* (ctx) {
+    ctx.setStatus({ status: "error", error: { message } });
+  });
+  const r = await call(adapterFor(cursor), [user("hi")]);
+  assert.deepEqual(r.finish, { kind: "error", failure: { message, code: "CONTEXT_WINDOW_EXCEEDED" } });
+  assert.equal(cursorSessionCount(), 0);
+});
+
 test("fast fallback: next turn and tool continuation reuse session with fast=false", async () => {
   let got: any;
   const cursor = fakeCursor(async function* (ctx) {

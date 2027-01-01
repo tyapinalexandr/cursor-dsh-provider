@@ -43,6 +43,7 @@ import {
 } from "./prompt.ts";
 import { compactFinishErrorText, sanitizeDiagnosticMessage, sanitizeErrorCauseChain } from "./diagnostic-sanitize.ts";
 import { writeDebugLine } from "./debug-log.ts";
+import { cursorFailureCode } from "./overflow.ts";
 import { ERROR_CODES, Reply, type StopReason } from "./reply.ts";
 import type { Transcript } from "./transcript.ts";
 import {
@@ -722,7 +723,7 @@ class TurnCoordinator {
 
     const finishTurn = (reason: StopReason, errorMessage?: string, code?: string): void => {
       if (reason === "error" || reason === "aborted") {
-        turnFailureCode = code ?? ERROR_CODES[reason];
+        turnFailureCode = cursorFailureCode(reason, errorMessage, code);
         turnFinishMessage = errorMessage;
       }
       reply.finish(reason, errorMessage, code);

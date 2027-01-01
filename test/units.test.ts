@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { estimateTextTokens, estimateTranscript, fingerprint, currentTurnImages, renderToolSignatures, renderTranscript, systemPromptAddition, toolResultForCursor } from "../src/prompt.ts";
 import { cursorWebToolsEnabled } from "../src/web-tools.ts";
+import { cursorFailureCode, isCursorContextOverflow } from "../src/overflow.ts";
 import { ChunkQueue, Reply } from "../src/reply.ts";
 import { configureRipgrep, prewarmCursor, resetPrewarm } from "../src/sdk.ts";
 import { sessionKeyFor } from "../src/session.ts";
@@ -182,6 +183,26 @@ test("Reply errors carry a non-retryable code", async () => {
   const chunks: any[] = [];
   for await (const c of queue) chunks.push(c);
   assert.deepEqual(chunks, [{ type: "finish", reason: { kind: "error", failure: { message: "boom", code: "CURSOR_RUN_FAILED" } } }]);
+});
+
+test("Cursor context overflow is reported as CONTEXT_WINDOW_EXCEEDED", async () => {
+  const message =
+    "Conversation Too Long This conversation no longer fits in the model's context window, even after summarizing. Start a new chat, send a shorter message, or switch to a model with a larger context window.";
+  assert.equal(isCursorContextOverflow(message), true);
+  assert.equal(isCursorContextOverflow("model exploded"), false);
+  assert.equal(cursorFailureCode("error", message), "CONTEXT_WINDOW_EXCEEDED");
+  assert.equal(cursorFailureCode("error", "model exploded"), "CURSOR_RUN_FAILED");
+  assert.equal(cursorFailureCode("error", message, "MISSING_CREDENTIAL"), "MISSING_CREDENTIAL");
+  assert.equal(cursorFailureCode("aborted", message), "ABORTED");
+
+  const queue = new ChunkQueue();
+  new Reply(queue).finish("error", message);
+  const chunks: any[] = [];
+  for await (const c of queue) chunks.push(c);
+  assert.deepEqual(chunks, [{
+    type: "finish",
+    reason: { kind: "error", failure: { message, code: "CONTEXT_WINDOW_EXCEEDED" } },
+  }]);
 });
 
 test("readRequest: latest system message wins, tool names come from the calls", () => {
